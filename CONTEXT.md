@@ -794,8 +794,11 @@ last map; otherwise the two bracketing maps are blended linearly,
 extracted from each window, which equals blending the maps for point assets.
 
 **Impact chain**: asset sector -> NACE code (`Nace_exposure.xlsx`, `resolve_nace_exposure()`: exact code, parent
-levels, sector description, default Medium) -> exposure class Low/Medium/High -> LP loss 4.2% / 11.8% / 20.8%
-(hardcoded, `HEAT_LP_LOSS_BY_EXPOSURE`). `Sector` in Global inputs holds NACE codes; Excel float artefacts
+levels, sector description, default Medium) -> exposure class Low/Medium/High -> LP loss per extreme heat day 3% / 10% / 20.8%
+(hardcoded, `HEAT_LP_LOSS_BY_EXPOSURE`). High = Foster et al. (2021) heat-index PWC function at HI = 35C
+(PWC 79.2% -> loss 20.8%); Medium/Low = High x 0.47 / 0.14, the ratios of the Lancet Countdown (indicator 1.1.3,
+Kjellstrom) 300 W / 200 W vs 400 W work-loss functions at the shade WBGT equivalent to HI = 35C (26.5C, Liljegren
+2008). Sensitivity (Lancet read at WBGT where heavy loss = 21%): Medium 13%, Low 5%. `Sector` in Global inputs holds NACE codes; Excel float artefacts
 (`1.1000000000000001`) and standard NACE forms (`01.11`) are normalised by `normalize_nace_code()`.
 
 **Output change (labour-only)**: no full Cobb-Douglas. When only labour is shocked, A, K, E, beta_K and beta_E appear

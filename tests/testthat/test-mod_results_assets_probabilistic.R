@@ -14,7 +14,7 @@ prob_heat_rows <- function() {
     asset = rep(c("A1", "A2"), each = 3), company = "C", asset_category = "commercial building",
     share_of_economic_activity = 1, hazard_type = "Heat", return_period = rep(c(2, 10, 100), 2),
     excess_heat_days = c(10.123456, 20.987654, 30.5, 0, 0, 0), nace_code = rep(c("1.1", "10"), each = 3),
-    lp_exposure = rep(c("High", "Medium"), each = 3), lp_loss = rep(c(0.208, 0.118), each = 3), statistic = "median"
+    lp_exposure = rep(c("High", "Medium"), each = 3), lp_loss = rep(c(0.208, 0.10), each = 3), statistic = "median"
   )
 }
 

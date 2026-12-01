@@ -77,12 +77,12 @@ test_that("resolve_nace_exposure prefers the broadest level for duplicated descr
   expect_equal(res$lp_exposure, "High")
 })
 
-test_that("heat_lp_loss_for_exposure applies the hardcoded 20.8 / 11.8 / 4.2 percent", {
-  expect_equal(heat_lp_loss_for_exposure(c("High", "medium", "LOW")), c(0.208, 0.118, 0.042))
+test_that("heat_lp_loss_for_exposure applies the hardcoded 20.8 / 10 / 3 percent", {
+  expect_equal(heat_lp_loss_for_exposure(c("High", "medium", "LOW")), c(0.208, 0.10, 0.03))
   expect_true(is.na(heat_lp_loss_for_exposure("unknown")))
   expect_equal(HEAT_LP_LOSS_BY_EXPOSURE[["high"]], 0.208)
-  expect_equal(HEAT_LP_LOSS_BY_EXPOSURE[["medium"]], 0.118)
-  expect_equal(HEAT_LP_LOSS_BY_EXPOSURE[["low"]], 0.042)
+  expect_equal(HEAT_LP_LOSS_BY_EXPOSURE[["medium"]], 0.10)
+  expect_equal(HEAT_LP_LOSS_BY_EXPOSURE[["low"]], 0.03)
 })
 
 test_that("labour shock and output change reproduce the specified worked example", {
@@ -400,7 +400,7 @@ test_that("build_global_heat_event_factors defaults the statistic to median", {
 test_that("heat loss rates by return period equal the closed form", {
   fx <- make_heat_test_root()
   cfg <- fx$configs$Heat
-  attrs <- tibble::tibble(asset = c("A", "B"), lp_loss = c(0.208, 0.042), beta_L = c(0.535, 0.399))
+  attrs <- tibble::tibble(asset = c("A", "B"), lp_loss = c(0.208, 0.03), beta_L = c(0.535, 0.399))
   excess <- tibble::tibble(
     asset = rep(c("A", "B"), each = 2), return_period = rep(c(2, 10), 2),
     excess_days = c(30, 90, 30, 90)
@@ -413,7 +413,7 @@ test_that("heat loss rates by return period equal the closed form", {
   expect_equal(a2$s, 30 / 365 * 0.208)
   expect_equal(a2$output_change_pct, -a2$loss, tolerance = 1e-12)
   b10 <- loss$loss[loss$asset == "B" & loss$return_period == 10]
-  expect_equal(b10, 1 - (1 - 90 / 365 * 0.042)^0.399, tolerance = 1e-12)
+  expect_equal(b10, 1 - (1 - 90 / 365 * 0.03)^0.399, tolerance = 1e-12)
 })
 
 test_that("compute_global_heat_aal integrates per year with a flat RP2 -> RP1 extension", {

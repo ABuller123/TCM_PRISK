@@ -9,9 +9,28 @@
 # the historical baseline). Each map represents the climate of its centre year
 # (e.g. 2021-2040 -> 2030.5); a shock year between two centres is linearly blended.
 
-#' Labour-productivity loss by exposure class (hardcoded by design)
+#' Labour-productivity loss per extreme heat day (HI > 35C) by exposure class (hardcoded by design)
+#'
+#' @description Derived in two steps:
+#'   1. High (heavy work: agriculture, construction, mining) = 20.8%. Foster et al. (2021),
+#'      Table 3, heat-index function of physical work capacity (shade, 130 bpm, valid HI 14-85C):
+#'      `PWC = 100 / (1 + (55.47 / HI)^-2.90)`; at HI = 35C, PWC = 79.2%, so loss = 20.8%.
+#'   2. Medium (manufacturing, transport, non-cooled retail) and Low (offices, finance, ICT,
+#'      public administration) scale the High value by the ratio of the Lancet Countdown
+#'      (indicator 1.1.3, Kjellstrom) work-loss functions `loss = pnorm((WBGT - mu) / sigma)`
+#'      (400 W: mu 32.5, sigma 4.2; 300 W: 33.5, 3.9; 200 W: 35.5, 3.9) evaluated at the
+#'      shade WBGT equivalent to HI = 35C (26.5C at 60% RH, Liljegren et al. 2008 without
+#'      solar radiation): heavy 7.7%, moderate 3.6%, light 1.0%. Ratios 0.47 (moderate) and
+#'      0.14 (light) applied to 20.8% give Medium 10% and Low 3% (rounded).
+#'   Air-conditioned workplaces ("Cooled", 0%) are not a class in the NACE exposure table.
+#'   Sensitivity: reading the Lancet functions at the WBGT where heavy-work loss equals 21%
+#'   (~29.1C) gives Medium 13% and Low 5%.
+#'   References: Foster et al. (2021) Int J Biometeorol 65:1215-1229, doi:10.1007/s00484-021-02105-0;
+#'   Lancet Countdown (2026) indicator 1.1.3.2 methods; Kjellstrom et al. (2018) Int J Biometeorol
+#'   62:291-306; Liljegren et al. (2008) J Occup Environ Hyg 5(10):645-655; Smallcombe et al. (2022)
+#'   Int J Biometeorol 66:2463-2476 (full-shift losses likely higher than Foster's 1-hour sessions).
 #' @noRd
-HEAT_LP_LOSS_BY_EXPOSURE <- c(high = 0.208, medium = 0.118, low = 0.042)
+HEAT_LP_LOSS_BY_EXPOSURE <- c(high = 0.208, medium = 0.10, low = 0.03)
 
 #' Exposure class assigned when an asset's sector cannot be matched to a NACE code
 #' @noRd
