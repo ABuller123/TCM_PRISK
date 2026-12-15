@@ -196,6 +196,22 @@ load_hazards_and_inventory <- function(
         next
       }
       
+      # Global fire maps: fire-index return-level maps, read lazily at compute time like the
+      # heat and drought maps (inventory rows only).
+      if (identical(as.character(indicator$type), "global_fire_maps")) {
+        fire_inventory <- build_global_fire_inventory(
+          hazard_type = hazard_type,
+          indicator_key = indicator_key,
+          indicator = indicator,
+          hazard_indicators_dir = hazard_indicators_dir
+        )
+        if (!is.null(fire_inventory) && nrow(fire_inventory) > 0) {
+          message("  Registered ", nrow(fire_inventory), " global fire map combinations for ", hazard_type)
+          inventory <- dplyr::bind_rows(inventory, fire_inventory)
+        }
+        next
+      }
+
       if (indicator$source == "nc" && !is_dir) {
         nc_result <- load_nc_hazards_with_metadata(
           indicator_path = indicator_path,

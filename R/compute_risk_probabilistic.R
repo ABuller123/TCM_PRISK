@@ -21,7 +21,7 @@
 #'   the result-display modules that pivot on that string need no changes.
 #'
 #'   Scope: at most one Probabilistic event PER HAZARD TYPE per run -- Flood, global
-#'   Heat (labour productivity) and/or global Drought (crop yield). Mixing multiple climate scenarios of the
+#'   Heat (labour productivity), global Drought (crop yield) and/or global Fire. Mixing multiple climate scenarios of the
 #'   same hazard (e.g. present + rcp85) in one summed AAL would have no coherent
 #'   physical interpretation -- scenarios are alternative futures -- but distinct
 #'   hazards are concurrent risks, so a Flood AAL and a Heat AAL add (as the
@@ -90,7 +90,8 @@ compute_risk_probabilistic <- function(
 
   heat_types <- global_heat_hazard_types(hazard_configs)
   drought_types <- global_drought_hazard_types(hazard_configs)
-  supported_types <- c("Flood", heat_types, drought_types)
+  fire_types <- global_fire_hazard_types(hazard_configs)
+  supported_types <- c("Flood", heat_types, drought_types, fire_types)
   if (!all(events$hazard_type %in% supported_types)) {
     stop(
       "compute_risk_probabilistic: only hazard types ", paste(supported_types, collapse = ", "),
@@ -107,9 +108,11 @@ compute_risk_probabilistic <- function(
   flood_events <- events[events$hazard_type == "Flood", , drop = FALSE]
   heat_events <- events[events$hazard_type %in% heat_types, , drop = FALSE]
   drought_events <- events[events$hazard_type %in% drought_types, , drop = FALSE]
+  fire_events <- events[events$hazard_type %in% fire_types, , drop = FALSE]
   has_flood <- nrow(flood_events) > 0
   has_heat <- nrow(heat_events) > 0
   has_drought <- nrow(drought_events) > 0
+  has_fire <- nrow(fire_events) > 0
   if (has_flood && (is.null(hazard_configs) || !"Flood" %in% names(hazard_configs))) {
     stop("compute_risk_probabilistic: hazard_configs must include a 'Flood' entry")
   }
@@ -199,11 +202,36 @@ compute_risk_probabilistic <- function(
     assets_factors_by_rp <- dplyr::bind_rows(assets_factors_by_rp, drought_aal$factors_by_rp)
   }
 
+  fire_aal <- NULL
+  if (has_fire) {
+    .report_progress(0.68, "Computing fire Average Annual Loss for every year...")
+    fire_aal <- compute_global_fire_aal(
+      assets = assets,
+      event = fire_events[1, , drop = FALSE],
+      hazard_configs = hazard_configs,
+      hazards_dir = hazards_dir,
+      years = unique(yearly_baseline$year)
+    )
+    for (msg in fire_aal$warnings) message(msg)
+    fire_aal <- add_fire_aal_revenue_adjustment(fire_aal, yearly_baseline)
+
+    aal$summary <- aal$summary |>
+      dplyr::left_join(fire_aal$summary, by = "asset") |>
+      dplyr::mutate(
+        aal_fire_revenue_rate = dplyr::coalesce(.data$aal_fire_revenue_rate, 0),
+        aal_fire_profit = dplyr::coalesce(.data$aal_fire_profit, 0)
+      )
+    aal$detail <- dplyr::bind_rows(aal$detail, fire_aal$detail)
+    aal$fire_yearly <- fire_aal$yearly
+    assets_factors_by_rp <- dplyr::bind_rows(assets_factors_by_rp, fire_aal$factors_by_rp)
+  }
+
   .report_progress(0.70, "Applying Average Annual Loss to every year...")
   yearly_shock <- compute_aal_shock_trajectories(
     yearly_baseline, aal$summary, companies,
     aal_heat_yearly = if (has_heat) heat_aal$yearly else NULL,
-    aal_drought_yearly = if (has_drought) drought_aal$yearly else NULL
+    aal_drought_yearly = if (has_drought) drought_aal$yearly else NULL,
+    aal_fire_yearly = if (has_fire) fire_aal$yearly else NULL
   )
   yearly_scenarios <- concatenate_baseline_and_shock(yearly_baseline, yearly_shock)
 
@@ -231,6 +259,9 @@ compute_risk_probabilistic <- function(
   }
   if (has_drought && length(drought_aal$warnings) > 0) {
     out$drought_warnings <- drought_aal$warnings
+  }
+  if (has_fire && length(fire_aal$warnings) > 0) {
+    out$fire_warnings <- fire_aal$warnings
   }
   out
 }

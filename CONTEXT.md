@@ -905,7 +905,7 @@ stores each polygon layer's bounding box on the trace and `plotly_build()` would
 `layout(geo = ...)` setting), so the boxes are dropped after building and the full-world axis ranges are set. Selected
 areas are only coloured in.
 
-### Global Administrative Spatial Separation (Heat, deterministic)
+### Global Administrative Spatial Separation (Heat, Drought, Fire, deterministic)
 
 `R/utils__global_adm.R`; geoBoundaries CGAZ shapefiles in `spatial_separation/global_adm_regions/
 geoBoundariesCGAZ_ADM{0,1,2}/` (ADM0 218 polygons, ADM1 3,224, ADM2 49,349; fields `shapeGroup` = ISO3, `shapeName`,
@@ -931,6 +931,56 @@ label lists are split on them). 37 ADM2 regions have no name (shown as "(unnamed
 disputed-area polygons with numeric codes 111-129 (Abyei, Aksai Chin, Gaza Strip, ...), which appear in the country
 list. Loading is lazy: attributes at app start (~4 s together with the basins), polygons read per country with an OGR
 attribute filter (~0.3-1 s for Brazil's ADM2), repaired if invalid and cached for the session.
+
+### Global Fire (Physical Damage / Yield Loss) -- Global mode only
+
+Brazil's Fire hazard (below: FWI + days-danger NetCDF, Brazil land cover, ignition factors) is untouched. Global mode has
+its own fire engine in `R/utils__fire_global.R`, activated by `hazards/config_global/Fire.yml` (indicator
+`type: global_fire_maps`; Brazil's `config/Fire.yml` has no such marker).
+
+**Hazard data** (`hazards/indicators/Fire Global/`): `fwijoint_rl_<ssp>_<start>-<end>.tif` (4 SSPs x 7 twenty-year windows,
+2.5 degree, 25 bands: `rl_<median|mean|p10|p90>_RP<2|5|10|25|50|100>` plus `n_models`). The band value is the fire risk
+indicator itself: `H = min(FWImax / 50, 1) x fire-weather days / 365` (0-1; the same linear FWI curve as Brazil's ignition
+factors times days/365), absolute (not a change versus the historical map). `fwijoint_rl_historical_1995-2014.tif` exists
+but is not read. Windows are blended by shock year exactly like heat and drought (`heat_blend_weights()`: centre years
+2030.5, 2040.5, ...; years before the first / after the last centre use that map). The maps hold land only (27% of the
+cells; all maps share one mask), so an asset in an empty cell (coast, island) reads the **nearest valid cell** (great-circle
+distance to the cell centre, reported as `fire_map_cell` and in the warnings); `resolve_fire_cells()`.
+
+**Land cover** (`hazards/indicators/land_cover/`): `Global_WorldEcosystem.tif` (ecosystem code per ~250 m cell, 56S-83.6N) is
+read at the asset's point and matched to `Global_Land Cover_Risk Categories.xlsx` (431 codes: `ecosystem_code`,
+`ecosystem` = land cover name, `land_cover_risk_class` Low / Moderate / High / Extreme, `land_cover_risk_weight`
+0.25 / 0.5 / 0.75 / 1; columns are matched by header name). An asset with no coordinates, on a pixel without land cover (sea,
+outside the raster) or on a code that is not in the table gets the **default weight 0.5** (config `land_cover.default_weight`),
+flagged in `land_cover_source` ("default (0.5): ...") and in the warnings.
+
+**Impact**: `damage_factor = land_cover_risk_weight x fire index`.
+- agriculture: `revenue x (1 - damage_factor)` (yield loss, no cost factor, as for flood);
+- commercial / industrial buildings: `profit - damage_factor x cost_factor` (physical damage);
+- other categories (residential, ...) are not shocked (`fire_status = "not applicable (asset category)"`); there is no
+  business-disruption channel.
+`cost_factor` is the global flood cost factor (`flood_cost_factors_global.xlsx`, country ISO2 x asset category;
+`load_global_cost_factors_long()`), buildings only. A building without a cost factor, or an asset without a fire value,
+gets no shock (`fire_status` says why). The cost factors are in USD (the file's Albania industrial value 243,581 is the
+EUR value 208,189 x 1.17). Config equations live in `Fire.yml` and run through the unmodified shock engine.
+
+**Deterministic**: `compute_risk()` splits fire events off like heat and drought (`is_global_fire_event()`), builds their rows
+with `build_global_fire_event_factors()` and appends them to the shock inputs. Spatial separation uses the administrative
+regions (`global_adm`, see below) through `apply_global_adm_spatial_selection()`.
+
+**Probabilistic**: `compute_global_fire_aal()` blends the maps for every year of the horizon, evaluates the loss at each return
+period (agriculture: revenue-loss rate = damage factor; buildings: dollars = damage factor x cost factor) and integrates with
+`calculate_aal()`, extending the curve flat from RP 2 down to RP 1 (as heat: the fire index is not zero at RP 2). Two yearly
+channels are applied: `aal_fire_revenue_rate` (revenue, added to the other revenue-rate channels) and `aal_fire_profit`
+(dollars, deducted from profit each year; `compute_aal_shock_trajectories(aal_fire_yearly =)`). The summary carries the mean
+over years, the **average annual revenue adjustment** for agriculture (`avg_annual_fire_revenue_adjustment`) and the dollar AAL
+for buildings. One probabilistic event per hazard type; Flood, Heat, Drought and Fire add. No spatial separation (like the
+other probabilistic hazards).
+
+**Asset Analysis display**: the fire table shows `statistic`, `fire_index`, `land_cover`, `land_cover_risk_class`,
+`land_cover_risk_weight`, `land_cover_source`, `damage_factor`, `cost_factor`, `fire_map_cell`, `fire_status`; the asset class,
+raw land-cover code, map-cell coordinates / distance and window weights stay in the results object
+(`drop_fire_backend_columns()`). Fire is not part of the TRISK-PRISK mode.
 
 ### Fire for Buildings and Agriculture
 

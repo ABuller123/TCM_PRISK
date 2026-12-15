@@ -47,6 +47,7 @@ HEAT_BACKEND_ONLY_COLS <- c(
 # need it, so it is hidden only when every row is a heat row.
 drop_heat_backend_columns <- function(df) {
   df <- drop_drought_backend_columns(df)
+  df <- drop_fire_backend_columns(df)
   if (is.null(df) || !"excess_heat_days" %in% names(df)) {
     return(df)
   }
@@ -79,6 +80,34 @@ drop_drought_backend_columns <- function(df) {
     dplyr::select(-dplyr::any_of(DROUGHT_BACKEND_ONLY_COLS))
 }
 
+# Global fire columns kept in the results object (backend) but not shown in the Asset Analysis
+# tables: the asset class, the raw land-cover code, the map cell coordinates / distance and the
+# window weights (the readable `fire_map_cell`, `land_cover` and `land_cover_source` are shown
+# instead). `spatial_included` is hidden when every row is a fire row (the exposure status
+# column says the same).
+FIRE_BACKEND_ONLY_COLS <- c(
+  "asset_class", "country_code", "land_cover_code", "cell_lon", "cell_lat", "fire_cell_match",
+  "fire_cell_distance_km", "fire_map_weights"
+)
+
+drop_fire_backend_columns <- function(df) {
+  if (is.null(df) || !"fire_status" %in% names(df)) {
+    return(df)
+  }
+  drop_cols <- FIRE_BACKEND_ONLY_COLS
+  if (nrow(df) > 0 && all(!is.na(df$fire_status))) {
+    drop_cols <- c(drop_cols, "spatial_included")
+  }
+  df |>
+    dplyr::select(-dplyr::any_of(drop_cols))
+}
+
+# Columns of a fire table, in display order (deterministic table, after the event year)
+FIRE_DISPLAY_COLS <- c(
+  "statistic", "fire_index", "land_cover", "land_cover_risk_class", "land_cover_risk_weight",
+  "land_cover_source", "damage_factor", "cost_factor", "fire_map_cell", "fire_status"
+)
+
 # Probabilistic-mode Asset Exposures table: unlike deterministic assets_factors
 # (one row per asset per single event), probabilistic assets_factors has one row
 # per asset PER RETURN PERIOD, with no per-row match to the UI's single event_id.
@@ -100,6 +129,14 @@ build_probabilistic_assets_table <- function(assets_factors_by_rp, aal_summary, 
       return(tibble::tibble())
     }
   }
+  # Global fire AAL has its own layout: land cover, the fire index and damage factor per
+  # return period (horizon mean) and the two AAL channels.
+  if ("fire_index" %in% names(assets_factors_by_rp) && any(!is.na(assets_factors_by_rp$fire_index))) {
+    return(build_probabilistic_fire_table(
+      assets_factors_by_rp[!is.na(assets_factors_by_rp$fire_index), , drop = FALSE],
+      aal_summary
+    ))
+  }
   # Global drought (crop yield) AAL has its own layout: per-season SPEI-3 and the
   # season-averaged loss rate per return period.
   if ("drought_loss_rate" %in% names(assets_factors_by_rp) && any(!is.na(assets_factors_by_rp$drought_loss_rate))) {
@@ -112,7 +149,10 @@ build_probabilistic_assets_table <- function(assets_factors_by_rp, aal_summary, 
     dplyr::select(-dplyr::any_of(c(
       "drought_loss_rate", paste0("spei3_", DROUGHT_SEASONS), "crop_input", "crop_key", "crop", "crop_source",
       "damage_crop", "calendar_crop", "calendar_match", "calendar_distance_km", "calendar_lon", "calendar_lat",
-      paste0("gs_", DROUGHT_SEASONS), "growing_seasons", "is_agriculture", "off_window"
+      paste0("gs_", DROUGHT_SEASONS), "growing_seasons", "is_agriculture", "off_window",
+      "fire_index", "land_cover", "land_cover_risk_class", "land_cover_risk_weight", "land_cover_source",
+      "fire_map_cell", "fire_cell_match", "fire_cell_distance_km", "asset_class", "country_code",
+      "land_cover_code", "cost_factor"
     )))
 
   # A flood-only table can still carry an all-NA excess_heat_days column when a heat event
@@ -198,7 +238,8 @@ build_probabilistic_assets_table <- function(assets_factors_by_rp, aal_summary, 
       aal_display <- aal_summary |>
         dplyr::select(-dplyr::any_of(c(
           "aal_lp_revenue_rate", "avg_annual_revenue_adjustment",
-          "aal_drought_revenue_rate", "avg_annual_drought_revenue_adjustment"
+          "aal_drought_revenue_rate", "avg_annual_drought_revenue_adjustment",
+          "aal_fire_revenue_rate", "aal_fire_profit", "avg_annual_fire_revenue_adjustment"
         ))) |>
         dplyr::mutate(
           aal_pd_profit = paste0("$", formatC(round(.data$aal_pd_profit), format = "f", digits = 0, big.mark = ","))
@@ -263,6 +304,58 @@ build_probabilistic_drought_table <- function(drought_by_rp, aal_summary) {
       dplyr::mutate(
         dplyr::across(dplyr::any_of("AAL Drought Yield Loss - Revenue Rate (mean over years)"), ~ round(.x, 6)),
         dplyr::across(dplyr::any_of("Average Annual Revenue Adjustment ($)"), ~ round(.x, 0))
+      )
+    result <- result |> dplyr::left_join(aal_display, by = "asset")
+  }
+  result
+}
+
+#' Probabilistic-mode Asset Exposures table for global Fire (internal)
+#'
+#' @description One row per asset: land cover (name, risk class, weight and where it came
+#'   from), the fire map cell used, then per return period the fire index and the damage factor
+#'   (land-cover weight x index; mean over the horizon), then the fire AAL: the agriculture
+#'   yield-loss rate and its revenue adjustment, and the buildings' profit loss in dollars.
+#' @noRd
+build_probabilistic_fire_table <- function(fire_by_rp, aal_summary) {
+  base_cols <- intersect(
+    c("asset", "company", "asset_category", "share_of_economic_activity", "country",
+      "land_cover", "land_cover_risk_class", "land_cover_risk_weight", "land_cover_source",
+      "cost_factor", "fire_map_cell", "statistic"),
+    names(fire_by_rp)
+  )
+  result <- fire_by_rp |>
+    dplyr::select(dplyr::all_of(base_cols)) |>
+    dplyr::distinct(.data$asset, .keep_all = TRUE)
+  if ("cost_factor" %in% names(result)) result$cost_factor <- round(result$cost_factor, 0)
+
+  labels <- c(fire_index = "Fire Risk Indicator", damage_factor = "Fire Damage Factor")
+  digits <- c(fire_index = 4, damage_factor = 6)
+  for (col in intersect(names(labels), names(fire_by_rp))) {
+    wide_piece <- fire_by_rp |>
+      dplyr::select("asset", "return_period", value = dplyr::all_of(col)) |>
+      dplyr::mutate(
+        value = round(.data$value, digits[[col]]),
+        rp_col = paste0(labels[[col]], " (RP=", .data$return_period, ")")
+      ) |>
+      dplyr::select(-"return_period") |>
+      tidyr::pivot_wider(names_from = "rp_col", values_from = "value")
+    result <- result |> dplyr::left_join(wide_piece, by = "asset")
+  }
+
+  if (!is.null(aal_summary) && is.data.frame(aal_summary) && "aal_fire_revenue_rate" %in% names(aal_summary)) {
+    aal_display <- aal_summary |>
+      dplyr::select(
+        "asset",
+        "AAL Fire Yield Loss - Revenue Rate (mean over years)" = "aal_fire_revenue_rate",
+        dplyr::any_of(c(
+          "Average Annual Revenue Adjustment ($)" = "avg_annual_fire_revenue_adjustment",
+          "AAL Fire Physical Damage - Profit ($, mean over years)" = "aal_fire_profit"
+        ))
+      ) |>
+      dplyr::mutate(
+        dplyr::across(dplyr::any_of("AAL Fire Yield Loss - Revenue Rate (mean over years)"), ~ round(.x, 6)),
+        dplyr::across(dplyr::any_of(c("Average Annual Revenue Adjustment ($)", "AAL Fire Physical Damage - Profit ($, mean over years)")), ~ round(.x, 0))
       )
     result <- result |> dplyr::left_join(aal_display, by = "asset")
   }
@@ -525,6 +618,14 @@ mod_results_assets_server <- function(id, results_reactive, name_mapping_reactiv
           ) |>
           label_assumed_drought_crop()
       }
+      # Global fire rows: readable index / factors
+      if ("fire_status" %in% names(assets_df)) {
+        assets_df <- assets_df |>
+          dplyr::mutate(
+            dplyr::across(dplyr::any_of("fire_index"), ~ round(.x, 4)),
+            dplyr::across(dplyr::any_of("damage_factor"), ~ round(.x, 6))
+          )
+      }
       heat_sector <- if ("nace_description" %in% names(assets_df)) assets_df$nace_description else NULL
 
       original_has_sector <- "sector" %in% names(assets_df)
@@ -645,6 +746,12 @@ mod_results_assets_server <- function(id, results_reactive, name_mapping_reactiv
 
       if (length(existing_priority) > 0) {
         assets_df <- assets_df[, c(existing_priority, other_cols), drop = FALSE]
+      }
+
+      # Fire tables: the fire columns follow the event year, in reading order
+      if ("fire_status" %in% names(assets_df)) {
+        assets_df <- assets_df |>
+          dplyr::relocate(dplyr::any_of(FIRE_DISPLAY_COLS), .after = dplyr::any_of("event_year"))
       }
 
       assets_df

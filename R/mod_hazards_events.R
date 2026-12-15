@@ -76,12 +76,12 @@ mod_hazards_events_server <- function(id, hazards_inventory, hazard_configs, bas
     counter <- shiny::reactiveVal(1L)
 
     # Hazard types with a working Probabilistic/AAL calculation engine: Flood, plus the
-    # global heat and global drought hazards (Global mode). The Mode toggle is shown for every hazard, but
+    # global heat, global drought and global fire hazards (Global mode). The Mode toggle is shown for every hazard, but
     # Probabilistic is only actually honored for these -- picking it for anything else is
     # rejected at Add time with a clear message, so the dropdown itself never needs
     # hazard-type-dependent filtering.
     probabilistic_capable_hazards_for <- function(cfg) {
-      c("Flood", global_heat_hazard_types(cfg), global_drought_hazard_types(cfg))
+      c("Flood", global_heat_hazard_types(cfg), global_drought_hazard_types(cfg), global_fire_hazard_types(cfg))
     }
 
     # Shared event_id assignment, used by both the deterministic and probabilistic
@@ -307,7 +307,7 @@ mod_hazards_events_server <- function(id, hazards_inventory, hazard_configs, bas
 
       add_region_val <- if (!is.null(region_reactive)) region_reactive() else "brazil"
       add_is_global <- identical(add_region_val, "global")
-      # Global Flood uses the global basin scheme and Global Heat / Drought the
+      # Global Flood uses the global basin scheme and Global Heat / Drought / Fire the
       # administrative-region scheme; every other hazard keeps its configured scheme.
       add_is_global_heat <- add_is_global && haz_type %in% global_adm_hazard_types(cfg)
       spatial_scheme_val <- if (add_is_global && identical(haz_type, "Flood")) {
@@ -489,7 +489,7 @@ mod_hazards_events_server <- function(id, hazards_inventory, hazard_configs, bas
       )
     }
 
-    # Global administrative separation panel (Heat, Drought): level -> countries -> regions, multi-select.
+    # Global administrative separation panel (Heat, Drought, Fire): level -> countries -> regions, multi-select.
     # ADM0 stops at the countries; ADM1 / ADM2 then list the regions of the chosen countries
     # (the ADM2 list has 49k entries, so it is only built for explicit countries).
     build_global_adm_ui <- function(k) {
@@ -654,7 +654,7 @@ mod_hazards_events_server <- function(id, hazards_inventory, hazard_configs, bas
         region_val <- if (!is.null(region_reactive)) region_reactive() else "brazil"
         if (identical(region_val, "global")) {
           # Global mode: basin separation applies to deterministic Flood, administrative-region
-          # separation to deterministic Heat and Drought.
+          # separation to deterministic Heat, Drought and Fire.
           is_prob <- identical(input[[paste0("calc_mode_", k)]], "probabilistic")
           global_cfg <- try(hazard_configs(), silent = TRUE)
           is_heat <- !inherits(global_cfg, "try-error") && !is.null(global_cfg) &&
