@@ -282,17 +282,20 @@ compute_risk <- function(assets,
 
   hazards_inventory <- drop_heat_ui_inventory_columns(hazards_inventory)
 
-  # Global heat events (labour productivity) and global drought events (crop yield)
-  # are resolved by their own engines (see utils__heat_global.R, utils__drought_global.R)
-  # and never pass through raster extraction, spatial separation or the generic mapping
-  # joins. `events` keeps only the remaining (core) events for Phase 2; `events_all` is
-  # used for the shock sequence.
+  # Global heat events (labour productivity), global drought events (crop yield) and global
+  # fire events (physical damage / yield loss) are resolved by their own engines (see
+  # utils__heat_global.R, utils__drought_global.R, utils__fire_global.R) and never pass
+  # through raster extraction, spatial separation or the generic mapping joins. `events`
+  # keeps only the remaining (core) events for Phase 2; `events_all` is used for the shock
+  # sequence.
   events_all <- events
   is_heat_event <- is_global_heat_event(events, hazard_configs)
   is_drought_event <- is_global_drought_event(events, hazard_configs)
+  is_fire_event <- is_global_fire_event(events, hazard_configs)
   events_heat <- events[is_heat_event, , drop = FALSE]
   events_drought <- events[is_drought_event, , drop = FALSE]
-  events <- events[!is_heat_event & !is_drought_event, , drop = FALSE]
+  events_fire <- events[is_fire_event, , drop = FALSE]
+  events <- events[!is_heat_event & !is_drought_event & !is_fire_event, , drop = FALSE]
   has_core_events <- nrow(events) > 0
 
   # Filter assets to only include those with matching companies
@@ -527,7 +530,7 @@ compute_risk <- function(assets,
         dplyr::select(-dplyr::all_of(suffix_cols))
     }
   } else {
-    # Only global heat/drought events were requested: no flood/other hazard extraction is needed.
+    # Only global heat/drought/fire events were requested: no flood/other hazard extraction is needed.
     assets_factors_included <- tibble::tibble()
     assets_factors_for_shocks <- tibble::tibble()
     assets_factors <- tibble::tibble()
@@ -573,6 +576,27 @@ compute_risk <- function(assets,
       drought_run$rows[drought_run$rows$spatial_included, , drop = FALSE]
     )
     assets_factors <- dplyr::bind_rows(assets_factors, drought_run$rows)
+  }
+
+  # Step 2.8: Global fire events -- per-asset fire index (blended by shock year, nearest valid
+  # map cell where the asset's own cell is empty), land-cover risk weight (default weight where
+  # no land cover can be read) and the cost factor of buildings. damage_factor = weight x fire
+  # index feeds the config's yield-loss (agriculture) and physical-damage (buildings) equations.
+  fire_warnings <- character(0)
+  if (nrow(events_fire) > 0) {
+    .report_progress(0.66, "Computing global fire exposure...")
+    fire_run <- build_global_fire_event_factors(
+      assets, events_fire, hazard_configs, hazards_dir,
+      spatial_separation_data = spatial_separation_data, base_dir = base_dir
+    )
+    fire_warnings <- fire_run$warnings
+    for (msg in fire_warnings) message(msg)
+
+    assets_factors_for_shocks <- dplyr::bind_rows(
+      assets_factors_for_shocks,
+      fire_run$rows[fire_run$rows$spatial_included, , drop = FALSE]
+    )
+    assets_factors <- dplyr::bind_rows(assets_factors, fire_run$rows)
   }
 
   # ============================================================================
@@ -650,6 +674,9 @@ compute_risk <- function(assets,
   }
   if (length(drought_warnings) > 0) {
     final_results$drought_warnings <- drought_warnings
+  }
+  if (length(fire_warnings) > 0) {
+    final_results$fire_warnings <- fire_warnings
   }
 
   final_results

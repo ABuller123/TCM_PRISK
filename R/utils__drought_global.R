@@ -87,10 +87,13 @@ is_global_drought_event <- function(events, hazard_configs) {
   as.character(events$hazard_type) %in% global_drought_hazard_types(hazard_configs)
 }
 
-#' Hazard types using the global administrative-region scheme (Heat, Drought) (internal)
+#' Hazard types using the global administrative-region scheme (Heat, Drought, Fire) (internal)
 #' @noRd
 global_adm_hazard_types <- function(hazard_configs) {
-  unique(c(global_heat_hazard_types(hazard_configs), global_drought_hazard_types(hazard_configs)))
+  unique(c(
+    global_heat_hazard_types(hazard_configs), global_drought_hazard_types(hazard_configs),
+    global_fire_hazard_types(hazard_configs)
+  ))
 }
 
 #' Order seasons for display: DJF, MAM, JJA, SON first, anything else sorted after (internal)

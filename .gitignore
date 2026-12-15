@@ -2,3 +2,8 @@
 .Rhistory
 .RData
 .Ruserdata
+
+_claude_test_bundle.tgz
+.DS_Store
+.Rhistory
+.Rproj.user/

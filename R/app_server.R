@@ -457,7 +457,7 @@ app_server <- function(input, output, session) {
           # no ADM name mapping. compute_risk() cleanly skips the ADM-assignment and
           # coherence-validation steps when adm1_boundaries is NULL.
           # Global spatial separation uses the named global basin shapefiles (Flood) and the
-          # geoBoundaries ADM0/1/2 shapefiles (Heat): only their attribute tables are read
+          # geoBoundaries ADM0/1/2 shapefiles (Heat, Drought, Fire): only their attribute tables are read
           # here; polygons are loaded lazily on first use (spatial join / status map).
           values$adm1_boundaries <- NULL
           values$adm2_boundaries <- NULL

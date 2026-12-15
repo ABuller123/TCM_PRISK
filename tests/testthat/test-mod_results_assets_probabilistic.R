@@ -14,7 +14,7 @@ prob_heat_rows <- function() {
     asset = rep(c("A1", "A2"), each = 3), company = "C", asset_category = "commercial building",
     share_of_economic_activity = 1, hazard_type = "Heat", return_period = rep(c(2, 10, 100), 2),
     excess_heat_days = c(10.123456, 20.987654, 30.5, 0, 0, 0), nace_code = rep(c("1.1", "10"), each = 3),
-    lp_exposure = rep(c("High", "Medium"), each = 3), lp_loss = rep(c(0.208, 0.118), each = 3), statistic = "median"
+    lp_exposure = rep(c("High", "Medium"), each = 3), lp_loss = rep(c(0.208, 0.10), each = 3), statistic = "median"
   )
 }
 
@@ -119,4 +119,97 @@ test_that("backend-only heat columns are hidden from tables but stay in the resu
   flood <- tibble::tibble(asset = "F1", hazard_type = "Flood", s = 1, spatial_included = TRUE)
   expect_identical(drop_heat_backend_columns(flood), flood)
   expect_null(drop_heat_backend_columns(NULL))
+})
+
+# ---------------------------------------------------------------------------
+# Global fire
+# ---------------------------------------------------------------------------
+
+prob_fire_rows <- function() {
+  tibble::tibble(
+    asset = rep(c("F1", "F2"), each = 2), company = "C", asset_category = rep(c("industrial building", "agriculture"), each = 2),
+    share_of_economic_activity = 1, country = "AA", hazard_type = "Fire", return_period = rep(c(2, 100), 2),
+    fire_index = c(0.123456789, 0.25, 0.1, 0.2), damage_factor = c(0.123456789, 0.25, 0.05, 0.1),
+    land_cover = rep(c("Alpha Forest", "Beta Cropland"), each = 2), land_cover_risk_class = rep(c("Extreme", "Moderate"), each = 2),
+    land_cover_risk_weight = rep(c(1, 0.5), each = 2), land_cover_source = "raster",
+    cost_factor = c(200000.4, 200000.4, NA, NA), fire_map_cell = rep(c("own cell", "nearest valid cell (222 km)"), each = 2),
+    statistic = "median", asset_class = rep(c("building", "agriculture"), each = 2), country_code = "AA", land_cover_code = 1L
+  )
+}
+
+prob_fire_aal <- function() {
+  tibble::tibble(
+    asset = c("F1", "F2"), aal_pd_profit = 0, aal_pd_revenue_rate = 0, aal_bd_revenue_rate = 0,
+    aal_fire_revenue_rate = c(0, 0.0123456789), aal_fire_profit = c(7470.291, 0),
+    avg_annual_fire_revenue_adjustment = c(0, -12345.678)
+  )
+}
+
+test_that("the probabilistic fire table shows land cover, the index / damage factor per return period and the AAL", {
+  tbl <- build_probabilistic_assets_table(prob_fire_rows(), prob_fire_aal(), hazard_type_val = "Fire")
+  expect_equal(nrow(tbl), 2)
+  expect_true(all(c(
+    "asset", "asset_category", "land_cover", "land_cover_risk_class", "land_cover_risk_weight", "land_cover_source",
+    "cost_factor", "fire_map_cell", "statistic",
+    "Fire Risk Indicator (RP=2)", "Fire Risk Indicator (RP=100)", "Fire Damage Factor (RP=2)", "Fire Damage Factor (RP=100)",
+    "AAL Fire Yield Loss - Revenue Rate (mean over years)", "Average Annual Revenue Adjustment ($)",
+    "AAL Fire Physical Damage - Profit ($, mean over years)"
+  ) %in% names(tbl)))
+  # backend keys are not shown
+  expect_false(any(c("asset_class", "country_code", "land_cover_code", "fire_index", "damage_factor") %in% names(tbl)))
+  expect_equal(tbl[["Fire Risk Indicator (RP=2)"]], c(0.1235, 0.1))
+  expect_equal(tbl[["Fire Damage Factor (RP=2)"]], c(0.123457, 0.05))
+  expect_equal(tbl[["AAL Fire Yield Loss - Revenue Rate (mean over years)"]], c(0, 0.012346))
+  expect_equal(tbl[["Average Annual Revenue Adjustment ($)"]], c(0, -12346))
+  expect_equal(tbl[["AAL Fire Physical Damage - Profit ($, mean over years)"]], c(7470, 0))
+  expect_equal(tbl$cost_factor, c(200000, NA))
+  # no flood / heat / drought columns
+  expect_false(any(grepl("Flood|Labour|Heat|SPEI|Disruption", names(tbl))))
+})
+
+test_that("with Flood and Fire together each event's panel shows only its own hazard", {
+  both <- dplyr::bind_rows(prob_flood_rows(), prob_fire_rows())
+  aal <- dplyr::bind_rows(prob_aal(with_heat = FALSE)[0, ], prob_aal(with_heat = FALSE)) |>
+    dplyr::left_join(prob_fire_aal() |> dplyr::select("asset", dplyr::starts_with("aal_fire"), "avg_annual_fire_revenue_adjustment"), by = "asset")
+
+  flood_tbl <- build_probabilistic_assets_table(both, aal, hazard_type_val = "Flood")
+  expect_true("Flood Depth (cm) (RP=5)" %in% names(flood_tbl))
+  expect_false(any(grepl("Fire|fire|land_cover|Land", names(flood_tbl))))
+  expect_equal(flood_tbl[["AAL Physical Damage - Profit ($)"]], c("$1,000", "$0"))
+
+  fire_tbl <- build_probabilistic_assets_table(both, aal, hazard_type_val = "Fire")
+  expect_true("Fire Risk Indicator (RP=2)" %in% names(fire_tbl))
+  expect_false(any(grepl("Flood|Disruption", names(fire_tbl))))
+
+  # a heat-only table is not turned into a fire table by NA fire columns bound in from other hazards
+  heat_with_na_fire <- dplyr::bind_rows(prob_heat_rows(), prob_fire_rows()[0, ])
+  heat_tbl <- build_probabilistic_assets_table(heat_with_na_fire, prob_aal(), hazard_type_val = "Heat")
+  expect_true("Excess Heat Days (RP=2)" %in% names(heat_tbl))
+  expect_false(any(grepl("Fire", names(heat_tbl))))
+})
+
+test_that("backend-only fire columns are hidden from tables but stay in the results", {
+  fire <- tibble::tibble(
+    asset = c("F1", "F2"), hazard_type = "Fire", fire_status = c("applied: physical damage (profit)", "no cost factor for country (no shock)"),
+    asset_class = "building", country_code = "AA", land_cover_code = 1L, cell_lon = 1, cell_lat = 1,
+    fire_cell_match = "own cell", fire_cell_distance_km = 0, fire_map_weights = "2030.5:1",
+    fire_map_cell = "own cell", land_cover = "Alpha Forest", land_cover_source = "raster", fire_index = 0.2,
+    damage_factor = 0.1, cost_factor = c(200000, NA), spatial_included = TRUE, spatial_exposure_status = NA_character_
+  )
+  shown <- drop_heat_backend_columns(fire)
+  expect_false(any(c(
+    "asset_class", "country_code", "land_cover_code", "cell_lon", "cell_lat", "fire_cell_match",
+    "fire_cell_distance_km", "fire_map_weights", "spatial_included"
+  ) %in% names(shown)))
+  expect_true(all(c("fire_status", "fire_map_cell", "land_cover", "land_cover_source", "fire_index", "damage_factor", "cost_factor") %in% names(shown)))
+
+  # in a mixed table (e.g. the download) spatial_included stays for the other rows
+  mixed <- dplyr::bind_rows(fire, tibble::tibble(asset = "X1", hazard_type = "Flood", spatial_included = TRUE))
+  mixed_shown <- drop_heat_backend_columns(mixed)
+  expect_true("spatial_included" %in% names(mixed_shown))
+  expect_false("fire_map_weights" %in% names(mixed_shown))
+
+  # tables without fire columns are untouched
+  flood <- tibble::tibble(asset = "F1", hazard_type = "Flood", spatial_included = TRUE, land_cover_code = 3L)
+  expect_identical(drop_heat_backend_columns(flood), flood)
 })
